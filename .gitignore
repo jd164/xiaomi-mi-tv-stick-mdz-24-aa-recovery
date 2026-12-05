@@ -1,4 +1,8 @@
 *.apk
+*.apk.idsig
+*.jks
+apps/*/build/
+apps/atalho-nos/res/
 .vscode/
 .idea/
 scratch/

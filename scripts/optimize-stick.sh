@@ -20,6 +20,8 @@ adb shell "settings put global hdmi_control_enabled 0"
 adb shell "settings put global hdmi_control_auto_wakeup_enabled 0"
 adb shell "settings put global hdmi_control_auto_device_off_enabled 0"
 adb shell "settings put global stay_on_while_plugged_in 3"
+adb shell "settings put global wifi_scan_always_enabled 0"
+adb shell "settings put global ble_scan_always_enabled 0"
 
 echo "Uninstalling Xiaomi bloatware & crash-causing services..."
 PACKAGES_UNINSTALL=(
