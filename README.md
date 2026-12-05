@@ -8,6 +8,7 @@ This guide addresses real-world issues on this EOL (End-of-Life) device:
 - **Severe memory exhaustion (running out of the 1GB RAM) leading to thermal shutdowns.**
 - **Bloatware and telemetry spam causing background crashes (`com.mitv.download.service`).**
 - **Replacement of the heavy Google TV Launcher with an ultra-clean, ad-free launcher.**
+- **Keeping an older, more stable Chromecast built-in, running the NOS TV phone app with the remote, and small helper apps/scripts.**
 
 ---
 
@@ -97,7 +98,7 @@ To configure stable 8-bit standard RGB color:
    ```
 2. Navigate to **Screen Resolution**:
    * **Auto switch to best resolution:** Turn **`OFF`** (prevents the TV from renegotiating and forcing 12-bit Deep Color on boot).
-   * **Display Mode:** Select **`1080p 50Hz`** (50Hz matches European broadcast standards like NOS TV, avoiding frame rate conversion overhead).
+   * **Display Mode:** Select **`1080p 50Hz`** (50Hz matches European broadcast standards like NOS TV, avoiding frame rate conversion overhead). On TVs where `1080p` still causes reboots, **`720p 50Hz`** is the most stable option: it halves the HDMI bandwidth and the GPU composition load.
    * **Color Depth Settings:** Switch from *Enabled* to **`Disabled`** (`cd = 4` / 8-bit).
    * **Color Space Settings:** Set to **`RGB`** (`cs = 0`).
 3. Confirm in the terminal:
@@ -105,6 +106,7 @@ To configure stable 8-bit standard RGB color:
    adb shell "cat /sys/class/amhdmitx/amhdmitx0/attr"
    # Output should now be: rgb,8bit
    ```
+4. Re-check after the next reboot. On some TVs the stick silently renegotiates back to `444,12bit`; if that happens, set both options again in the same menu.
 
 ### Chromecast Stability (Google Cast vs AirScreen):
 * If Google Cast (`com.google.android.apps.mediashell`) crashes or causes video pipeline failures, avoid the bloated `v3.72+` update:
@@ -217,7 +219,8 @@ adb shell "pm disable-user --user 0 com.android.location.fused"
 > **Note on Critical Services Preserved:**
 > - `com.google.android.katniss` (Google Assistant / Voice Search) and `com.google.android.speech.pumpkin` are **KEPT ACTIVE** so the remote's microphone works.
 > - `com.google.android.apps.mediashell` is **KEPT ACTIVE** for Google Cast / Chromecast functionality.
-> - `com.android.vending` & `com.google.android.gms` are **KEPT ACTIVE** to preserve DRM (Widevine L1) licenses required for streaming apps (NOS TV, Netflix, etc.).
+> - `com.google.android.gms` is **KEPT ACTIVE** to preserve DRM (Widevine L1) licenses required for streaming apps (NOS TV, Netflix, etc.).
+> - `com.android.vending` (Play Store) is **optional**. Widevine lives in the system and Play Services, not in the Play Store: with the Play Store disabled, Netflix still opens DRM sessions and plays normally. See [Part 8](#part-8-keeping-the-old-chromecast-built-in) for why you may want to disable it.
 
 ---
 
@@ -241,7 +244,136 @@ adb shell "settings put global auto_update_apps 0"
 adb shell "settings put global package_verifier_enable 0"
 adb shell "settings put global send_action_app_error 0"
 adb shell "settings put global hidden_api_policy 1"
+
+# 5. Stop permanent background Wi-Fi and Bluetooth scanning (the remote keeps working)
+adb shell "settings put global wifi_scan_always_enabled 0"
+adb shell "settings put global ble_scan_always_enabled 0"
 ```
+
+### Netflix starts on every boot
+The preinstalled Netflix (`com.netflix.ninja`) launches itself at boot and stays in memory (~120–230 MB). Android 9 does not let ADB disable its boot receivers without root (`Shell cannot change component state`), so close it before casting:
+```bash
+adb shell "am force-stop com.netflix.ninja"
+```
+Or use the **Limpar Memória** app from [Part 9](#part-9-limpar-memória-one-click-background-cleaner).
+
+---
+
+## Part 8: Keeping the Old Chromecast Built-in
+
+Older versions of Chromecast built-in (`com.google.android.apps.mediashell`, e.g. **1.47.x**) are noticeably more stable on this stick than the `3.72+` updates, with fewer spontaneous reboots during casting. To stop it from being updated behind your back:
+
+1. **Disable the Play Store** (the only thing that force-updates system apps). Netflix and other DRM apps keep working:
+   ```bash
+   adb shell "pm disable-user --user 0 com.android.vending"
+   # To undo: adb shell "pm enable com.android.vending"
+   ```
+2. Install apps through **[Aurora Store](https://auroraoss.com/)** instead, and in Aurora:
+   * **Settings → Updates → Automatic updates:** turn **off** (no background job every 3 hours).
+   * **Blacklist:** enable the *System apps* filter and blacklist **Chromecast built-in**. The *Updates* tab will then stop offering Google Cast 3.72.
+3. Verify the installed version:
+   ```bash
+   adb shell "dumpsys package com.google.android.apps.mediashell | grep versionName"
+   ```
+
+---
+
+## Part 9: Limpar Memória (One-Click Background Cleaner)
+
+A tiny (~21 KB) Android TV app that frees RAM before you start casting. Source: [`apps/limpar-memoria`](apps/limpar-memoria).
+
+* Calls `ActivityManager.killBackgroundProcesses` on every launchable app in the background (Netflix, NOS TV, Aurora, …), shows a toast with the freed and available RAM, and exits. It does not stay running.
+* **Never touches** Chromecast built-in, Play Services, Google Assistant / voice search, the remote and keyboard services, Bluetooth, System UI, Amlogic/Xiaomi system services, the current launcher, or any enabled accessibility service / input method.
+* Needs only the normal `KILL_BACKGROUND_PROCESSES` permission (no root, no ADB at runtime).
+* Typical result: ~90 MB freed when Netflix is sitting in the background.
+
+Install from the [Releases](https://github.com/jd164/xiaomi-mi-tv-stick-mdz-24-aa-recovery/releases) page and pin it in Stick Home:
+```bash
+adb install LimparMemoria.apk
+```
+
+To build it yourself (Windows, no Gradle): Android SDK `build-tools;34.0.0` + `platforms;android-28` and a JDK 17, then:
+```powershell
+powershell -ExecutionPolicy Bypass -File apps\limpar-memoria\build.ps1 -Sdk C:\path\to\AndroidSDK
+```
+The script compiles with `aapt2` / `javac` / `d8`, signs with a local keystore it creates on first run, and outputs `LimparMemoria.apk`.
+
+---
+
+## Part 10: Using the NOS TV Phone App with the Remote
+
+The phone version of NOS TV can run on the stick and be controlled with the remote through a virtual mouse cursor, **without modifying the NOS APK**. In practice it gives you the full phone app (live TV, replay, recordings) on the TV; playback uses the stick's hardware decoder with Widevine L1.
+
+### 1. Install the original NOS TV APK
+Google Play refuses to serve the phone app to a TV device (Aurora shows *App not supported*), so download the `.apkm` bundle from **[APKMirror](https://www.apkmirror.com/apk/nos-comunicacoes-s-a/nos-tv/)** (tested: **11.2.0.35**).
+
+Verify it is signed by NOS before installing (an `.apkm` is a zip file; extract it first):
+```bash
+apksigner verify --print-certs base.apk
+# Signer #1 certificate DN: CN=NOS, OU=DDP, O=DDP, L=Portugal, C=PT
+# SHA-256 digest: 2a1e8f7104b4cf6bb0880dade40691c7bee0b4c43b1589b0e3412a5162694847
+```
+
+Install only the splits this stick needs (32-bit ARM, xhdpi, languages):
+```bash
+adb install-multiple base.apk split_config.armeabi_v7a.apk split_config.xhdpi.apk split_config.pt.apk split_config.en.apk
+```
+
+### 2. Install MATVT (virtual mouse for Android TV)
+[MATVT](https://github.com/virresh/matvt) is open source, has no internet permission, and only needs the overlay permission plus an accessibility service. Download `matvt-v1.0.6.apk` from its GitHub releases, then:
+```bash
+adb install matvt-v1.0.6.apk
+adb shell "appops set io.github.virresh.matvt SYSTEM_ALERT_WINDOW allow"
+adb shell "settings put secure enabled_accessibility_services io.github.virresh.matvt/io.github.virresh.matvt.services.MouseEventService"
+adb shell "settings put secure accessibility_enabled 1"
+```
+*(The `enabled_accessibility_services` command replaces the whole list; if you already use another accessibility service, append it with `:` instead.)*
+
+### 3. Map the cursor to the remote's `≡` key
+MATVT's default toggle keys (Mute / Info) do not exist on the Mi remote. The `≡` key is **not** Menu (`82`): it sends `KEY_APPSELECT` = **`KEYCODE_ALL_APPS` (`284`)**. You can confirm it with `adb shell -tt getevent -l` (the `-tt` is required, otherwise the output is buffered and lost).
+
+Open MATVT on the stick, set **Boss Key** to **`284`**, press **Save**, then restart the service:
+```bash
+adb shell "settings put secure enabled_accessibility_services ''"
+adb shell "settings put secure enabled_accessibility_services io.github.virresh.matvt/io.github.virresh.matvt.services.MouseEventService"
+adb shell "settings put secure accessibility_enabled 1"
+```
+
+Usage:
+| Action | Remote |
+| :--- | :--- |
+| Show / hide cursor | **Long press `≡`** (~2 s) |
+| Move / click | D-pad / **OK** |
+| Toggle scroll mode (D-pad scrolls lists) | Short press `≡` while the cursor is visible |
+
+### 4. Show NOS TV on the home screen
+Stick Home only lists apps with a `LEANBACK_LAUNCHER` entry, and the phone app has none, so it is installed but invisible. The **NOS TV shortcut** app ([`apps/atalho-nos`](apps/atalho-nos)) is a ~21 KB leanback launcher entry that opens `pt.nos.iris.online` and exits immediately. Install it from the [Releases](https://github.com/jd164/xiaomi-mi-tv-stick-mdz-24-aa-recovery/releases) page and pin it in Stick Home:
+```bash
+adb install AtalhoNOS.apk
+```
+
+To build it yourself, generate the icon from the NOS APK you downloaded (the NOS logo is not stored in this repo), then build:
+```powershell
+powershell -ExecutionPolicy Bypass -File apps\atalho-nos\make-icons.ps1 -NosIcon C:\path\to\extracted-apkm\icon.png
+powershell -ExecutionPolicy Bypass -File apps\atalho-nos\build.ps1 -Sdk C:\path\to\AndroidSDK
+```
+
+> **Updates:** the phone app is not updated automatically (it did not come from the Play Store, and Aurora's auto-update is off). Repeat step 1 with a newer `.apkm` when needed.
+
+---
+
+## Part 11: Typing Logins from the PC
+
+Typing an email and password with the D-pad and the on-screen keyboard is slow, and you cannot see what you typed in password fields. [`scripts/enviar-texto.ps1`](scripts/enviar-texto.ps1) sends text typed on the PC to the field currently selected on the stick:
+```powershell
+# Visible text (e.g. email)
+powershell -ExecutionPolicy Bypass -File scripts\enviar-texto.ps1 -Dispositivo 192.168.1.100:5555
+
+# Hidden input (e.g. password): typed with Read-Host -AsSecureString, never shown or saved
+powershell -ExecutionPolicy Bypass -File scripts\enviar-texto.ps1 -Dispositivo 192.168.1.100:5555 -Escondido
+```
+* Uses `adb shell input text`, sending the text base64-encoded so the stick's shell does not interpret `& ; $ " '` and similar characters.
+* `input text` only supports ASCII: accented characters (`ã`, `ç`, `é`, …) are rejected and must be typed with the remote.
 
 ---
 
